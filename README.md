@@ -2,7 +2,7 @@
 
 Web chat assistant for mock NBA games. Ask about the schedule; the model calls a single `list_games` tool.
 
-**Scope:** web chat only · in-memory mock games · no Telegram / follows / notifications.
+**Scope:** web chat only · in-memory mock games · follow/unfollow teams via chat tools · no Telegram / notifications.
 
 ## Requirements
 
