@@ -6,7 +6,7 @@ import type {
 import { listGames } from "./games.js";
 import { getHistory, setHistory } from "./history.js";
 
-const MODEL = "llama-3.3-70b-versatile";
+const MODEL = "openai/gpt-oss-20b";
 const MAX_TOOL_ROUNDS = 5;
 
 const SYSTEM_PROMPT = `You are HoopWatch, a friendly NBA games assistant.
