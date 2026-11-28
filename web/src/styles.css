@@ -154,3 +154,97 @@ body {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.msg-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.msg.assistant:has(.games-table-wrap) {
+  max-width: 100%;
+}
+
+.games-table-wrap {
+  margin-top: 0.75rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.games-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  text-align: left;
+}
+
+.games-table th,
+.games-table td {
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.games-table th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(0, 0, 0, 0.2);
+  white-space: nowrap;
+}
+
+.games-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.games-table tbody tr:hover {
+  background: var(--accent-soft);
+}
+
+@media (max-width: 540px) {
+  .games-table thead {
+    display: none;
+  }
+
+  .games-table tbody tr {
+    display: block;
+    padding: 0.5rem 0.65rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .games-table tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .games-table td {
+    display: grid;
+    grid-template-columns: minmax(4.5rem, 28%) 1fr;
+    gap: 0.35rem 0.75rem;
+    padding: 0.35rem 0;
+    border: none;
+  }
+
+  .games-table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+  }
+}

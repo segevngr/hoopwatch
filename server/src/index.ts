@@ -49,8 +49,8 @@ app.post("/api/chat", async (req, res) => {
       return;
     }
 
-    const { reply } = await chat(userId, message, GROQ_API_KEY);
-    res.json({ reply });
+    const { reply, games } = await chat(userId, message, GROQ_API_KEY);
+    res.json(games ? { reply, games } : { reply });
   } catch (err) {
     const raw = err instanceof Error ? err.message : "Unknown error";
     // Never echo secrets if Groq embeds anything unexpected

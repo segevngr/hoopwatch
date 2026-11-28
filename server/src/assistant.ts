@@ -3,7 +3,7 @@ import type {
   ChatCompletionMessageParam,
   ChatCompletionTool,
 } from "groq-sdk/resources/chat/completions";
-import { listGames } from "./games.js";
+import { listGames, type Game } from "./games.js";
 import { getHistory, setHistory } from "./history.js";
 
 const MODEL = "openai/gpt-oss-20b";
@@ -12,7 +12,9 @@ const MAX_TOOL_ROUNDS = 5;
 const SYSTEM_PROMPT = `You are HoopWatch, a friendly NBA games assistant.
 You help users discover upcoming games from the mock schedule.
 When the user asks about games, schedules, tip-offs, or arenas, call the list_games tool.
-Answer clearly and concisely using the tool results. Do not invent games.`;
+Summarize the schedule briefly in plain prose (counts, highlights, times in local terms when helpful).
+Do NOT format ASCII tables, markdown tables, or pipe-separated rows—the web UI renders an HTML games table from tool data.
+Do not invent games; use only tool results.`;
 
 const TOOLS: ChatCompletionTool[] = [
   {
@@ -30,18 +32,21 @@ const TOOLS: ChatCompletionTool[] = [
   },
 ];
 
-function runTool(name: string): string {
+function runTool(name: string): { content: string; games?: Game[] } {
   if (name === "list_games") {
-    return JSON.stringify(listGames());
+    const games = listGames();
+    return { content: JSON.stringify(games), games };
   }
-  return JSON.stringify({ error: `Unknown tool: ${name}` });
+  return { content: JSON.stringify({ error: `Unknown tool: ${name}` }) };
 }
+
+export type ChatResult = { reply: string; games?: Game[] };
 
 export async function chat(
   userId: string,
   message: string,
   apiKey: string,
-): Promise<{ reply: string }> {
+): Promise<ChatResult> {
   const groq = new Groq({ apiKey });
   const history = getHistory(userId);
 
@@ -52,6 +57,7 @@ export async function chat(
   ];
 
   let reply = "";
+  let gamesFromTools: Game[] | undefined;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const completion = await groq.chat.completions.create({
@@ -75,11 +81,14 @@ export async function chat(
     }
 
     for (const call of toolCalls) {
-      const result = runTool(call.function.name);
+      const { content, games } = runTool(call.function.name);
+      if (games) {
+        gamesFromTools = games;
+      }
       messages.push({
         role: "tool",
         tool_call_id: call.id,
-        content: result,
+        content,
       });
     }
   }
@@ -88,9 +97,12 @@ export async function chat(
     throw new Error("Model kept calling tools without a final answer");
   }
 
-  // Persist history without the system prompt (re-injected each turn)
   const withoutSystem = messages.filter((m) => m.role !== "system");
-  setHistory(userId, withoutSystem);
+  setHistory(userId, withoutSystem, gamesFromTools);
 
-  return { reply };
+  const result: ChatResult = { reply };
+  if (gamesFromTools && gamesFromTools.length > 0) {
+    result.games = gamesFromTools;
+  }
+  return result;
 }

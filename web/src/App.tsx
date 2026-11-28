@@ -1,9 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-
-type Message = {
-  role: "user" | "assistant";
-  content: string;
-};
+import { GamesTable } from "./GamesTable";
+import type { Message } from "./types";
 
 const USER_ID_KEY = "hoopwatch_userId";
 
@@ -75,10 +72,14 @@ export default function App() {
       if (!res.ok) {
         throw new Error(data.error ?? `Request failed (${res.status})`);
       }
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: data.reply ?? "" },
-      ]);
+      const assistant: Message = {
+        role: "assistant",
+        content: data.reply ?? "",
+      };
+      if (Array.isArray(data.games) && data.games.length > 0) {
+        assistant.games = data.games;
+      }
+      setMessages((prev) => [...prev, assistant]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -101,7 +102,8 @@ export default function App() {
         )}
         {messages.map((m, i) => (
           <div key={i} className={`msg ${m.role}`}>
-            {m.content}
+            <div className="msg-text">{m.content}</div>
+            {m.role === "assistant" && m.games && <GamesTable games={m.games} />}
           </div>
         ))}
         {loading && <div className="msg loading">Thinking…</div>}
