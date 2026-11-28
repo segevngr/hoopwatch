@@ -5,12 +5,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chat } from "./assistant.js";
 import { toPublicHistory } from "./history.js";
+import { startTelegramBot } from "./telegram.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
 const PORT = Number(process.env.PORT) || 3001;
 const GROQ_API_KEY = process.env.GROQ_API_KEY?.trim() ?? "";
+const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN?.trim() ?? "";
 
 const app = express();
 app.use(cors());
@@ -62,4 +64,14 @@ app.post("/api/chat", async (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`HoopWatch server listening on http://localhost:${PORT}`);
+  void startTelegramBot({
+    token: TELEGRAM_BOT_TOKEN,
+    groqApiKey: GROQ_API_KEY,
+  }).catch((err) => {
+    const raw = err instanceof Error ? err.message : "Unknown error";
+    console.error(
+      "Telegram failed to start:",
+      raw.replace(/\d{8,}:[A-Za-z0-9_-]+/g, "[redacted]"),
+    );
+  });
 });
