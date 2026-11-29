@@ -1,6 +1,8 @@
 [build]
-buildCommand = "npm run build"
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
 
 [deploy]
 startCommand = "npm start"
 healthcheckPath = "/api/health"
+healthcheckTimeout = 30

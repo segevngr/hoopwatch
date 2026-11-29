@@ -14,10 +14,30 @@ function parseChannel(raw: unknown): ChatChannel {
   return value === "telegram" ? "telegram" : "web";
 }
 
+/** Resolve Vite build dir across local, monorepo, and Railway layouts. */
+function resolveWebDist(serverDir: string): string | null {
+  const candidates = [
+    path.resolve(serverDir, "../public"),
+    path.resolve(serverDir, "../../web/dist"),
+    path.resolve(process.cwd(), "web/dist"),
+    path.resolve(process.cwd(), "server/public"),
+  ];
+  for (const dir of candidates) {
+    if (existsSync(path.join(dir, "index.html"))) {
+      return dir;
+    }
+  }
+  console.warn(
+    `Web UI dist not found (cwd=${process.cwd()}). Tried: ${candidates.join(", ")}`,
+  );
+  return null;
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
 const PORT = Number(process.env.PORT) || 3001;
+const HOST = "0.0.0.0";
 const GROQ_API_KEY = process.env.GROQ_API_KEY?.trim() ?? "";
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN?.trim() ?? "";
 
@@ -55,7 +75,7 @@ app.post("/api/chat", async (req, res) => {
     }
     if (!GROQ_API_KEY) {
       res.status(500).json({
-        error: "GROQ_API_KEY is not set. Add it to /Users/segev/hoopwatch/.env",
+        error: "GROQ_API_KEY is not set. Add it to the service environment.",
       });
       return;
     }
@@ -75,10 +95,9 @@ app.post("/api/chat", async (req, res) => {
   }
 });
 
-/** Serve the Vite production build when present (Railway / single-service deploy). */
-const webDist = path.resolve(__dirname, "../../web/dist");
-const webIndex = path.join(webDist, "index.html");
-if (existsSync(webIndex)) {
+const webDist = resolveWebDist(__dirname);
+if (webDist) {
+  const webIndex = path.join(webDist, "index.html");
   app.use(express.static(webDist));
   app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
     res.sendFile(webIndex);
@@ -86,8 +105,8 @@ if (existsSync(webIndex)) {
   console.log(`Serving web UI from ${webDist}`);
 }
 
-app.listen(PORT, () => {
-  console.log(`HoopWatch server listening on http://localhost:${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`HoopWatch server listening on http://${HOST}:${PORT}`);
   void startTelegramBot({
     token: TELEGRAM_BOT_TOKEN,
     groqApiKey: GROQ_API_KEY,
