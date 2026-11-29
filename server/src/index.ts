@@ -3,7 +3,8 @@ import dotenv from "dotenv";
 import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chat, isLlmTimeoutError, type ChatChannel } from "./assistant.js";
+import { chat, type ChatChannel } from "./assistant.js";
+import { mapWebChatError } from "./chat-errors.js";
 import { toPublicHistory } from "./history.js";
 import { startTelegramBot } from "./telegram/index.js";
 
@@ -67,17 +68,9 @@ app.post("/api/chat", async (req, res) => {
       `[api] /api/chat ok user=${userId} channel=${channel} status=${res.statusCode} durationMs=${durationMs}`,
     );
   } catch (err) {
-    const raw = err instanceof Error ? err.message : "Unknown error";
-    // Never echo secrets if Groq embeds anything unexpected
-    const safe = raw.replace(/gsk_[A-Za-z0-9]+/g, "[redacted]");
-    console.error("chat error:", safe);
-    if (isLlmTimeoutError(err)) {
-      res.status(504).json({
-        error: "The assistant is taking too long to respond. Please try again.",
-      });
-      return;
-    }
-    res.status(502).json({ error: `Groq chat failed: ${safe}` });
+    const mapped = mapWebChatError(err);
+    console.error("chat error:", mapped.safe);
+    res.status(mapped.status).json({ error: mapped.error });
   }
 });
 

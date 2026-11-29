@@ -1,4 +1,5 @@
-import { chat, isLlmTimeoutError } from "../assistant.js";
+import { chat } from "../assistant.js";
+import { telegramChatFallbackMessage } from "../chat-errors.js";
 import {
   formatDigestTelegramText,
   formatGamesByDay,
@@ -26,10 +27,30 @@ const TELEGRAM_INTRO =
   "• Upcoming schedule (next tip-offs)\n" +
   "• Head-to-head games between teams you follow\n\n" +
   "Just ask in plain English whenever you're ready.";
-const TELEGRAM_TIMEOUT_REPLY =
-  "Sorry — the assistant is taking too long to respond right now. Please try again in a moment.";
-const TELEGRAM_GENERIC_REPLY =
-  "Sorry — something went wrong answering that. Try again in a moment.";
+
+type TelegramHandlerDeps = {
+  chat: typeof chat;
+  sendMessage: typeof sendMessage;
+  answerCallbackQuery: typeof answerCallbackQuery;
+};
+
+const telegramHandlerDeps: TelegramHandlerDeps = {
+  chat,
+  sendMessage,
+  answerCallbackQuery,
+};
+
+export function __setTelegramHandlerDepsForTest(
+  overrides: Partial<TelegramHandlerDeps>,
+): void {
+  Object.assign(telegramHandlerDeps, overrides);
+}
+
+export function __resetTelegramHandlerDepsForTest(): void {
+  telegramHandlerDeps.chat = chat;
+  telegramHandlerDeps.sendMessage = sendMessage;
+  telegramHandlerDeps.answerCallbackQuery = answerCallbackQuery;
+}
 
 /** Compact plain-text game lines for Telegram, grouped by UTC day. */
 export function formatGamesPlain(games: Game[]): string {
@@ -98,13 +119,13 @@ export async function handleCallbackQuery(
 ): Promise<void> {
   const chatId = query.message?.chat.id;
   if (chatId == null) {
-    await answerCallbackQuery(token, query.id, "No chat for this button.");
+    await telegramHandlerDeps.answerCallbackQuery(token, query.id, "No chat for this button.");
     return;
   }
 
   const action = parseButtonCallback(query.data);
   if (!action) {
-    await answerCallbackQuery(token, query.id);
+    await telegramHandlerDeps.answerCallbackQuery(token, query.id);
     return;
   }
 
@@ -129,7 +150,7 @@ export async function handleCallbackQuery(
           : action.window === "week"
             ? "This week…"
             : "Tonight…";
-    await answerCallbackQuery(token, query.id, ack);
+    await telegramHandlerDeps.answerCallbackQuery(token, query.id, ack);
     let text: string;
     let includeNext10 = false;
     let next10Offset: number | undefined;
@@ -144,7 +165,7 @@ export async function handleCallbackQuery(
       text = runDigestForUser(userId, action.window);
     }
     const followCount = listFollowedTeams(userId).length;
-    await sendMessage(
+    await telegramHandlerDeps.sendMessage(
       token,
       chatId,
       text,
@@ -155,8 +176,8 @@ export async function handleCallbackQuery(
     const safe = raw.replace(/\d{8,}:[A-Za-z0-9_-]+/g, "[redacted]");
     console.error("telegram button callback error:", safe);
     try {
-      await answerCallbackQuery(token, query.id, "Something went wrong.");
-      await sendMessage(
+      await telegramHandlerDeps.answerCallbackQuery(token, query.id, "Something went wrong.");
+      await telegramHandlerDeps.sendMessage(
         token,
         chatId,
         "Sorry — could not load that. Try again in a moment.",
@@ -192,7 +213,7 @@ export async function handleMessage(
           (message.from?.username ? ` (@${message.from.username})` : "") +
           (followCount > 0 ? ` (follows=${followCount})` : ""),
       );
-      await sendMessage(
+      await telegramHandlerDeps.sendMessage(
         token,
         message.chat.id,
         TELEGRAM_INTRO,
@@ -211,14 +232,14 @@ export async function handleMessage(
   );
 
   try {
-    const { reply, games, upcomingGamesFullPage } = await chat(
+    const { reply, games, upcomingGamesFullPage } = await telegramHandlerDeps.chat(
       userId,
       text,
       groqApiKey,
       { channel: "telegram" },
     );
     const followCount = listFollowedTeams(userId).length;
-    await sendMessage(
+    await telegramHandlerDeps.sendMessage(
       token,
       message.chat.id,
       formatTelegramReply(reply, games),
@@ -233,11 +254,9 @@ export async function handleMessage(
       .replace(/gsk_[A-Za-z0-9]+/g, "[redacted]")
       .replace(/\d{8,}:[A-Za-z0-9_-]+/g, "[redacted]");
     console.error("telegram chat error:", safe);
-    const fallback = isLlmTimeoutError(err)
-      ? TELEGRAM_TIMEOUT_REPLY
-      : TELEGRAM_GENERIC_REPLY;
+    const fallback = telegramChatFallbackMessage(err);
     try {
-      await sendMessage(
+      await telegramHandlerDeps.sendMessage(
         token,
         message.chat.id,
         fallback,
