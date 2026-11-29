@@ -1,4 +1,4 @@
-import { chat } from "../assistant.js";
+import { chat, isLlmTimeoutError } from "../assistant.js";
 import {
   formatDigestTelegramText,
   formatGamesByDay,
@@ -26,6 +26,10 @@ const TELEGRAM_INTRO =
   "• Upcoming schedule (next tip-offs)\n" +
   "• Head-to-head games between teams you follow\n\n" +
   "Just ask in plain English whenever you're ready.";
+const TELEGRAM_TIMEOUT_REPLY =
+  "Sorry — the assistant is taking too long to respond right now. Please try again in a moment.";
+const TELEGRAM_GENERIC_REPLY =
+  "Sorry — something went wrong answering that. Try again in a moment.";
 
 /** Compact plain-text game lines for Telegram, grouped by UTC day. */
 export function formatGamesPlain(games: Game[]): string {
@@ -157,8 +161,13 @@ export async function handleCallbackQuery(
         chatId,
         "Sorry — could not load that. Try again in a moment.",
       );
-    } catch {
-      // ignore secondary failures
+    } catch (secondaryErr) {
+      const secondaryRaw =
+        secondaryErr instanceof Error ? secondaryErr.message : "Unknown error";
+      console.error(
+        "telegram button fallback send error:",
+        secondaryRaw.replace(/\d{8,}:[A-Za-z0-9_-]+/g, "[redacted]"),
+      );
     }
   }
 }
@@ -224,14 +233,22 @@ export async function handleMessage(
       .replace(/gsk_[A-Za-z0-9]+/g, "[redacted]")
       .replace(/\d{8,}:[A-Za-z0-9_-]+/g, "[redacted]");
     console.error("telegram chat error:", safe);
+    const fallback = isLlmTimeoutError(err)
+      ? TELEGRAM_TIMEOUT_REPLY
+      : TELEGRAM_GENERIC_REPLY;
     try {
       await sendMessage(
         token,
         message.chat.id,
-        "Sorry — something went wrong answering that. Try again in a moment.",
+        fallback,
       );
-    } catch {
-      // ignore send failure after chat failure
+    } catch (secondaryErr) {
+      const secondaryRaw =
+        secondaryErr instanceof Error ? secondaryErr.message : "Unknown error";
+      console.error(
+        "telegram fallback send error:",
+        secondaryRaw.replace(/\d{8,}:[A-Za-z0-9_-]+/g, "[redacted]"),
+      );
     }
   }
 }

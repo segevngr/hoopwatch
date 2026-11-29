@@ -18,6 +18,8 @@ import { getHistory, setHistory } from "./history.js";
 
 const MODEL = "openai/gpt-oss-20b";
 const MAX_TOOL_ROUNDS = 5;
+export const LLM_TIMEOUT_MS = 20000;
+const LLM_TIMEOUT_MESSAGE = `LLM request timed out after ${LLM_TIMEOUT_MS}ms`;
 
 const SYSTEM_PROMPT = `You are HoopWatch, a friendly NBA games assistant.
 You help users discover upcoming games from the schedule and manage which teams they follow.
@@ -158,6 +160,19 @@ function safeLogMessage(err: unknown): string {
     .replace(/\d{8,}:[A-Za-z0-9_-]+/g, "[redacted]");
 }
 
+export function isLlmTimeoutError(err: unknown): boolean {
+  return err instanceof Error && err.message === LLM_TIMEOUT_MESSAGE;
+}
+
+async function withLlmTimeout<T>(promise: Promise<T>): Promise<T> {
+  return await Promise.race([
+    promise,
+    new Promise<T>((_, reject) => {
+      setTimeout(() => reject(new Error(LLM_TIMEOUT_MESSAGE)), LLM_TIMEOUT_MS);
+    }),
+  ]);
+}
+
 function runTool(
   userId: string,
   name: string,
@@ -285,12 +300,14 @@ export async function chat(
   let gamesFromListGames = false;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const completion = await groq.chat.completions.create({
-      model: MODEL,
-      messages,
-      tools: TOOLS,
-      tool_choice: "auto",
-    });
+    const completion = await withLlmTimeout(
+      groq.chat.completions.create({
+        model: MODEL,
+        messages,
+        tools: TOOLS,
+        tool_choice: "auto",
+      }),
+    );
 
     const choice = completion.choices[0]?.message;
     if (!choice) {
