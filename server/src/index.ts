@@ -1,6 +1,7 @@
 import cors from "cors";
 import dotenv from "dotenv";
 import express from "express";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chat, type ChatChannel } from "./assistant.js";
@@ -73,6 +74,17 @@ app.post("/api/chat", async (req, res) => {
     res.status(mapped.status).json({ error: mapped.error });
   }
 });
+
+/** Serve the Vite production build when present (Railway / single-service deploy). */
+const webDist = path.resolve(__dirname, "../../web/dist");
+const webIndex = path.join(webDist, "index.html");
+if (existsSync(webIndex)) {
+  app.use(express.static(webDist));
+  app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
+    res.sendFile(webIndex);
+  });
+  console.log(`Serving web UI from ${webDist}`);
+}
 
 app.listen(PORT, () => {
   console.log(`HoopWatch server listening on http://localhost:${PORT}`);

@@ -65,7 +65,7 @@ Web and Telegram share the same tools. Identity is per channel (web userId vs Te
 - Follows and history reset when the server restarts (in-memory).
 - No login/signup auth; web identifies the user via a `userId` in localStorage.
 - Only one long-polling process per bot token.
-- Express does not serve the built web UI; web and API are separate in local/dev.
+- Local/dev still runs web and API as separate processes; production (`npm start` after `npm run build`) serves the Vite build from Express when `web/dist` exists.
 - Groq free-tier latency can vary; slow calls time out after ~20s.
 - Schedule quality depends on games.json (including team-name aliases).
 - No authenticated multi-device sync for web.
