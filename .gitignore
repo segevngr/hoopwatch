@@ -8,3 +8,4 @@ build/
 .vscode/
 web/dist/
 server/dist/
+*.tsbuildinfo
