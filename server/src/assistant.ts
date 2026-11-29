@@ -4,29 +4,38 @@ import type {
   ChatCompletionTool,
 } from "groq-sdk/resources/chat/completions";
 import {
+  listFollowedGames,
+  listFollowedH2H,
+  parseDigestWindow,
+} from "./digest.js";
+import {
   followTeam,
   listFollowedTeams,
   unfollowTeam,
 } from "./follows.js";
-import { listGames, type Game } from "./games.js";
+import { LIST_GAMES_LIMIT, listGames, type Game } from "./games.js";
 import { getHistory, setHistory } from "./history.js";
 
 const MODEL = "openai/gpt-oss-20b";
 const MAX_TOOL_ROUNDS = 5;
 
 const SYSTEM_PROMPT = `You are HoopWatch, a friendly NBA games assistant.
-You help users discover upcoming games from the mock schedule and manage which teams they follow.
+You help users discover upcoming games from the schedule and manage which teams they follow.
 
-When the user asks about games, schedules, tip-offs, or arenas, call the list_games tool.
+When the user asks about upcoming games, schedules, tip-offs, arenas, or “next games” / “what’s next”, call the list_games tool. It returns at most the next 10 upcoming games by tip-off from now (not the full season).
+When the user asks about games for teams they follow — this week, tonight, today, or a personal digest — call list_followed_games with window "week" (next 7 days) or "tonight" (today).
+When the user asks about head-to-head, H2H, or games between their followed teams (both sides followed), call list_followed_h2h.
 When the user wants to follow a team, call follow_team with their team name (or nickname/abbreviation).
 When the user wants to unfollow a team, call unfollow_team.
 When the user asks which teams they follow, call list_followed_teams.
 
-After you call list_games, the web UI shows a structured table with every game (teams, tip-off times, arenas). Your text reply MUST NOT enumerate or repeat those rows: no bullet or numbered lists of games, no per-game dates/times/UTC, team names, matchups, or venues, and no ASCII tables, markdown tables, or pipe-separated rows.
-Use at most one or two short sentences in the reply—e.g. "Here are the upcoming games." or a brief answer to the user's question without restating schedule details. A single aggregate count is fine only when the user explicitly asked how many games there are.
+After you call list_games, list_followed_games, or list_followed_h2h, the web UI shows a structured table with every game returned (teams, tip-off times, arenas). Your text reply MUST NOT enumerate or repeat those rows: no bullet or numbered lists of games, no per-game dates/times/UTC, team names, matchups, or venues, and no ASCII tables, markdown tables, or pipe-separated rows.
+Use at most one or two short sentences in the reply—e.g. "Here are the next 10 upcoming games." or "Here are your followed games this week." — without restating schedule details. A single aggregate count is fine only when the user explicitly asked how many games there are.
+If list_followed_games reports emptyFollows, tell the user to follow a team first.
+If list_followed_h2h reports needTwoTeams, tell the user they need to follow at least 2 teams for head-to-head. If it returns no games, say there are no upcoming matchups between their followed teams.
 
 For follow/unfollow/list_followed_teams results, briefly confirm the outcome in friendly prose (include the canonical team name and any error from the tool). You may list followed team names in text when reporting list_followed_teams.
-For messages that do not present list_games results, answer normally in friendly prose.
+For messages that do not present list_games / list_followed_games / list_followed_h2h results, answer normally in friendly prose.
 Do not invent games; use only tool results.`;
 
 const TOOLS: ChatCompletionTool[] = [
@@ -35,7 +44,41 @@ const TOOLS: ChatCompletionTool[] = [
     function: {
       name: "list_games",
       description:
-        "List all upcoming mock NBA games with id, teams, tip-off time, and arena. The chat UI renders this data as a table; do not list games in the assistant's text reply after calling this.",
+        "List the next 10 upcoming NBA games by tip-off from now (id, teams, tip-off, arena). Not the full season. The chat UI renders this data as a table; do not list games in the assistant's text reply after calling this.",
+      parameters: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_followed_games",
+      description:
+        "List NBA games for teams this user follows in a time window. Use window \"week\" for the next 7 days, or \"tonight\" (also accepts \"today\") for today's slate. Returns structured games for the web table; empty follows returns a clear follow-first message. Do not enumerate games in the text reply after calling this.",
+      parameters: {
+        type: "object",
+        properties: {
+          window: {
+            type: "string",
+            enum: ["week", "tonight", "today"],
+            description:
+              'Time window: "week" (next 7 days) or "tonight"/"today" (today\'s games)',
+          },
+        },
+        required: ["window"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_followed_h2h",
+      description:
+        "List upcoming NBA games where BOTH teams are ones this user follows (head-to-head among followed teams). Returns structured games for the web table. If the user follows fewer than 2 teams, returns needTwoTeams with a clear message — still call this tool when they ask for H2H. Do not enumerate games in the text reply after calling this.",
       parameters: {
         type: "object",
         properties: {},
@@ -112,10 +155,41 @@ function runTool(
   userId: string,
   name: string,
   argsJson: string | undefined,
-): { content: string; games?: Game[] } {
+): {
+  content: string;
+  games?: Game[];
+  followSucceeded?: boolean;
+  /** True when this tool call was list_games (upcoming schedule page). */
+  fromListGames?: boolean;
+} {
   if (name === "list_games") {
     const games = listGames();
-    return { content: JSON.stringify(games), games };
+    return { content: JSON.stringify(games), games, fromListGames: true };
+  }
+
+  if (name === "list_followed_games") {
+    const args = parseArgs(argsJson);
+    const window = parseDigestWindow(args.window);
+    if (!window) {
+      return {
+        content: JSON.stringify({
+          error: 'window must be "week" or "tonight" (or "today")',
+        }),
+      };
+    }
+    const result = listFollowedGames(userId, window);
+    return {
+      content: JSON.stringify(result),
+      games: result.games.length > 0 ? result.games : undefined,
+    };
+  }
+
+  if (name === "list_followed_h2h") {
+    const result = listFollowedH2H(userId);
+    return {
+      content: JSON.stringify(result),
+      games: result.games.length > 0 ? result.games : undefined,
+    };
   }
 
   if (name === "follow_team") {
@@ -124,7 +198,11 @@ function runTool(
     if (!team) {
       return { content: JSON.stringify({ ok: false, error: "team is required" }) };
     }
-    return { content: JSON.stringify(followTeam(userId, team)) };
+    const result = followTeam(userId, team);
+    return {
+      content: JSON.stringify(result),
+      followSucceeded: result.ok === true,
+    };
   }
 
   if (name === "unfollow_team") {
@@ -144,7 +222,17 @@ function runTool(
   return { content: JSON.stringify({ error: `Unknown tool: ${name}` }) };
 }
 
-export type ChatResult = { reply: string; games?: Game[] };
+export type ChatResult = {
+  reply: string;
+  games?: Game[];
+  /** True when follow_team succeeded in this turn (Telegram can offer digest buttons). */
+  followSucceeded?: boolean;
+  /**
+   * True when this turn’s games came from list_games and filled the first page
+   * (LIST_GAMES_LIMIT). Telegram may attach a Next 10 button in that case only.
+   */
+  upcomingGamesFullPage?: boolean;
+};
 
 export async function chat(
   userId: string,
@@ -162,6 +250,8 @@ export async function chat(
 
   let reply = "";
   let gamesFromTools: Game[] | undefined;
+  let followSucceeded = false;
+  let gamesFromListGames = false;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const completion = await groq.chat.completions.create({
@@ -185,13 +275,21 @@ export async function chat(
     }
 
     for (const call of toolCalls) {
-      const { content, games } = runTool(
-        userId,
-        call.function.name,
-        call.function.arguments,
-      );
+      const {
+        content,
+        games,
+        followSucceeded: followed,
+        fromListGames,
+      } = runTool(userId, call.function.name, call.function.arguments);
       if (games) {
         gamesFromTools = games;
+        gamesFromListGames = fromListGames === true;
+      } else if (fromListGames) {
+        gamesFromTools = undefined;
+        gamesFromListGames = false;
+      }
+      if (followed) {
+        followSucceeded = true;
       }
       messages.push({
         role: "tool",
@@ -211,6 +309,16 @@ export async function chat(
   const result: ChatResult = { reply };
   if (gamesFromTools && gamesFromTools.length > 0) {
     result.games = gamesFromTools;
+  }
+  if (followSucceeded) {
+    result.followSucceeded = true;
+  }
+  if (
+    gamesFromListGames &&
+    gamesFromTools &&
+    gamesFromTools.length === LIST_GAMES_LIMIT
+  ) {
+    result.upcomingGamesFullPage = true;
   }
   return result;
 }

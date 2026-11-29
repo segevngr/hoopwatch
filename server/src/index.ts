@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chat } from "./assistant.js";
 import { toPublicHistory } from "./history.js";
-import { startTelegramBot } from "./telegram.js";
+import { startTelegramBot } from "./telegram/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });

@@ -40,10 +40,7 @@ export function listCanonicalTeams(): string[] {
   return [...NBA_TEAMS];
 }
 
-/**
- * Common nicknames / abbreviations → canonical full name.
- * Covers every current NBA team, not only those in the mock slate.
- */
+/** Common NBA teams nicknames → canonical full name. */
 const ALIASES: Record<string, string> = {
   // Atlanta Hawks
   hawks: "Atlanta Hawks",
