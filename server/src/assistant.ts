@@ -151,6 +151,13 @@ function parseArgs(raw: string | undefined): Record<string, unknown> {
   }
 }
 
+function safeLogMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  return raw
+    .replace(/gsk_[A-Za-z0-9]+/g, "[redacted]")
+    .replace(/\d{8,}:[A-Za-z0-9_-]+/g, "[redacted]");
+}
+
 function runTool(
   userId: string,
   name: string,
@@ -222,6 +229,9 @@ function runTool(
   return { content: JSON.stringify({ error: `Unknown tool: ${name}` }) };
 }
 
+/** Which surface is calling the shared assistant (adapters pass this in). */
+export type ChatChannel = "web" | "telegram";
+
 export type ChatResult = {
   reply: string;
   games?: Game[];
@@ -234,11 +244,32 @@ export type ChatResult = {
   upcomingGamesFullPage?: boolean;
 };
 
+export type ChatOptions = {
+  /** Calling channel — web gets text digest hints after follow; telegram uses buttons. */
+  channel?: ChatChannel;
+};
+
+/**
+ * Web-only nudges after a successful follow (Telegram uses inline buttons instead).
+ * With 1+ follows: this week / tonight; with 2+: also head-to-head.
+ */
+export function appendWebFollowHints(reply: string, followCount: number): string {
+  if (followCount < 1) return reply;
+  const hints =
+    followCount >= 2
+      ? "Try this week digest / tonight digest / head-to-head."
+      : "Try this week digest / tonight digest.";
+  const base = reply.trimEnd();
+  return base ? `${base}\n\n${hints}` : hints;
+}
+
 export async function chat(
   userId: string,
   message: string,
   apiKey: string,
+  options?: ChatOptions,
 ): Promise<ChatResult> {
+  const channel: ChatChannel = options?.channel ?? "web";
   const groq = new Groq({ apiKey });
   const history = getHistory(userId);
 
@@ -275,27 +306,39 @@ export async function chat(
     }
 
     for (const call of toolCalls) {
-      const {
-        content,
-        games,
-        followSucceeded: followed,
-        fromListGames,
-      } = runTool(userId, call.function.name, call.function.arguments);
-      if (games) {
-        gamesFromTools = games;
-        gamesFromListGames = fromListGames === true;
-      } else if (fromListGames) {
-        gamesFromTools = undefined;
-        gamesFromListGames = false;
+      const toolName = call.function.name;
+      const toolStartedAt = Date.now();
+      console.log(`[assistant] tool start name=${toolName}`);
+      try {
+        const {
+          content,
+          games,
+          followSucceeded: followed,
+          fromListGames,
+        } = runTool(userId, toolName, call.function.arguments);
+        const durationMs = Date.now() - toolStartedAt;
+        console.log(`[assistant] tool end name=${toolName} durationMs=${durationMs}`);
+        if (games) {
+          gamesFromTools = games;
+          gamesFromListGames = fromListGames === true;
+        } else if (fromListGames) {
+          gamesFromTools = undefined;
+          gamesFromListGames = false;
+        }
+        if (followed) {
+          followSucceeded = true;
+        }
+        messages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content,
+        });
+      } catch (err) {
+        console.error(
+          `[assistant] tool error name=${toolName} message=${safeLogMessage(err)}`,
+        );
+        throw err;
       }
-      if (followed) {
-        followSucceeded = true;
-      }
-      messages.push({
-        role: "tool",
-        tool_call_id: call.id,
-        content,
-      });
     }
   }
 
@@ -306,7 +349,13 @@ export async function chat(
   const withoutSystem = messages.filter((m) => m.role !== "system");
   setHistory(userId, withoutSystem, gamesFromTools);
 
-  const result: ChatResult = { reply };
+  // Web-only UX nudge on the returned reply (not stored in LLM history).
+  let finalReply = reply;
+  if (followSucceeded && channel === "web") {
+    finalReply = appendWebFollowHints(reply, listFollowedTeams(userId).length);
+  }
+
+  const result: ChatResult = { reply: finalReply };
   if (gamesFromTools && gamesFromTools.length > 0) {
     result.games = gamesFromTools;
   }

@@ -1,4 +1,4 @@
-import { listFollowedTeams } from "./follows.js";
+import { listFollowedTeams, resolveTeam } from "./follows.js";
 import { GAMES, type Game } from "./games.js";
 
 export type DigestWindow = "week" | "tonight";
@@ -50,8 +50,14 @@ export function parseDigestWindow(raw: unknown): DigestWindow | null {
   return null;
 }
 
+function followedHasTeam(teams: Set<string>, teamName: string): boolean {
+  // Guard against schedule naming variants (e.g. "LA Clippers" vs canonical follows).
+  const canonical = resolveTeam(teamName);
+  return teams.has(teamName) || (canonical ? teams.has(canonical) : false);
+}
+
 function gameInvolvesTeam(game: Game, teams: Set<string>): boolean {
-  return teams.has(game.homeTeam) || teams.has(game.awayTeam);
+  return followedHasTeam(teams, game.homeTeam) || followedHasTeam(teams, game.awayTeam);
 }
 
 /** UTC half-open `[start, end)` for tonight (1 day) or week (7 days). */
@@ -189,7 +195,7 @@ export type FollowedH2HResult = {
 };
 
 function bothTeamsFollowed(game: Game, teams: Set<string>): boolean {
-  return teams.has(game.homeTeam) && teams.has(game.awayTeam);
+  return followedHasTeam(teams, game.homeTeam) && followedHasTeam(teams, game.awayTeam);
 }
 
 /**

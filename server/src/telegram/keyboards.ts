@@ -40,7 +40,7 @@ export function digestKeyboard(
     ]);
   }
   if (followCount >= 2) {
-    rows.push([{ text: "Head-to-head", callback_data: CALLBACK_DIGEST_H2H }]);
+    rows.push([{ text: "Head-to-Head games", callback_data: CALLBACK_DIGEST_H2H }]);
   }
   if (rows.length === 0) return undefined;
   return { inline_keyboard: rows };

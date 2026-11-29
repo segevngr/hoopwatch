@@ -3,9 +3,14 @@ import dotenv from "dotenv";
 import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chat } from "./assistant.js";
+import { chat, type ChatChannel } from "./assistant.js";
 import { toPublicHistory } from "./history.js";
 import { startTelegramBot } from "./telegram/index.js";
+
+function parseChannel(raw: unknown): ChatChannel {
+  const value = String(raw ?? "").trim().toLowerCase();
+  return value === "telegram" ? "telegram" : "web";
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
@@ -32,9 +37,11 @@ app.get("/api/history", (req, res) => {
 });
 
 app.post("/api/chat", async (req, res) => {
+  const startedAt = Date.now();
   try {
     const userId = String(req.body?.userId ?? "").trim();
     const message = String(req.body?.message ?? "").trim();
+    const channel = parseChannel(req.body?.channel);
 
     if (!userId) {
       res.status(400).json({ error: "userId is required" });
@@ -51,8 +58,14 @@ app.post("/api/chat", async (req, res) => {
       return;
     }
 
-    const { reply, games } = await chat(userId, message, GROQ_API_KEY);
+    const { reply, games } = await chat(userId, message, GROQ_API_KEY, {
+      channel,
+    });
     res.json(games ? { reply, games } : { reply });
+    const durationMs = Date.now() - startedAt;
+    console.log(
+      `[api] /api/chat ok user=${userId} channel=${channel} status=${res.statusCode} durationMs=${durationMs}`,
+    );
   } catch (err) {
     const raw = err instanceof Error ? err.message : "Unknown error";
     // Never echo secrets if Groq embeds anything unexpected

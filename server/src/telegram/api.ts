@@ -73,11 +73,17 @@ export async function telegramCall<T>(
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (err) {
+    console.error(
+      `[telegram] api error method=${method} status=network message=${formatFetchError(err)}`,
+    );
     throw new Error(`Telegram ${method} fetch failed: ${formatFetchError(err)}`);
   }
   const data = (await res.json()) as ApiOk<T> | ApiErr;
   if (!data.ok) {
     const desc = data.description ?? "unknown Telegram API error";
+    console.error(
+      `[telegram] api error method=${method} status=${res.status} code=${data.error_code ?? "unknown"} message=${desc}`,
+    );
     throw new Error(`Telegram ${method} failed: ${desc}`);
   }
   return data.result;

@@ -4,6 +4,19 @@ import type { Message } from "./types";
 
 const USER_ID_KEY = "hoopwatch_userId";
 
+/** Shown locally when history is empty — not persisted to the server. */
+const INTRO_MESSAGE: Message = {
+  role: "assistant",
+  content:
+    "Hey! I'm HoopWatch — your NBA schedule buddy.\n\n" +
+    "Here's what I can do:\n" +
+    "• Follow or unfollow teams (try “Follow the Lakers”)\n" +
+    "• Digests for your teams — this week or tonight\n" +
+    "• Upcoming schedule (next tip-offs)\n" +
+    "• Head-to-head games between teams you follow\n\n" +
+    "Just ask in plain English whenever you're ready.",
+};
+
 function getOrCreateUserId(): string {
   let id = localStorage.getItem(USER_ID_KEY);
   if (!id) {
@@ -19,8 +32,8 @@ export default function App() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [historyLoaded, setHistoryLoaded] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const chatRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -33,13 +46,13 @@ export default function App() {
         }
         const data = await res.json();
         if (!cancelled) {
-          setMessages(data.messages ?? []);
-          setHistoryLoaded(true);
+          const loaded: Message[] = data.messages ?? [];
+          setMessages(loaded.length > 0 ? loaded : [INTRO_MESSAGE]);
         }
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Failed to load history");
-          setHistoryLoaded(true);
+          setMessages([INTRO_MESSAGE]);
         }
       }
     })();
@@ -49,8 +62,16 @@ export default function App() {
   }, [userId]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const chat = chatRef.current;
+    if (!chat) return;
+    chat.scrollTo({ top: chat.scrollHeight, behavior: "smooth" });
   }, [messages, loading]);
+
+  useEffect(() => {
+    if (!loading) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+  }, [loading]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -66,7 +87,7 @@ export default function App() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId, message: text }),
+        body: JSON.stringify({ userId, message: text, channel: "web" }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -92,14 +113,11 @@ export default function App() {
       <h1 className="brand">
         Hoop<span>Watch</span>
       </h1>
-      <p className="tagline">Ask about upcoming NBA games.</p>
+      <p className="tagline">
+        All your teams. Every matchup. One place.
+      </p>
 
-      <div className="chat" role="log" aria-live="polite">
-        {historyLoaded && messages.length === 0 && !loading && (
-          <p className="empty">
-            Try: “What games are on tonight?” or “List all upcoming games.”
-          </p>
-        )}
+      <div className="chat" ref={chatRef} role="log" aria-live="polite">
         {messages.map((m, i) => (
           <div key={i} className={`msg ${m.role}`}>
             <div className="msg-text">{m.content}</div>
@@ -107,7 +125,6 @@ export default function App() {
           </div>
         ))}
         {loading && <div className="msg loading">Thinking…</div>}
-        <div ref={bottomRef} />
       </div>
 
       {error && (
@@ -118,9 +135,10 @@ export default function App() {
 
       <form className="composer" onSubmit={onSubmit}>
         <input
+          ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask about games…"
+          placeholder="Schedule, follows, digests…"
           disabled={loading}
           aria-label="Message"
           autoFocus

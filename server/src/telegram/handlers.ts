@@ -18,6 +18,14 @@ import {
 import { digestKeyboard, parseButtonCallback } from "./keyboards.js";
 
 const MAX_MESSAGE_LEN = 4096;
+const TELEGRAM_INTRO =
+  "Hey! I'm HoopWatch — your NBA schedule buddy.\n\n" +
+  "Here's what I can do:\n" +
+  "• Follow or unfollow teams (try “Follow the Lakers”)\n" +
+  "• Digests for your teams — this week or tonight\n" +
+  "• Upcoming schedule (next tip-offs)\n" +
+  "• Head-to-head games between teams you follow\n\n" +
+  "Just ask in plain English whenever you're ready.";
 
 /** Compact plain-text game lines for Telegram, grouped by UTC day. */
 export function formatGamesPlain(games: Game[]): string {
@@ -175,14 +183,10 @@ export async function handleMessage(
           (message.from?.username ? ` (@${message.from.username})` : "") +
           (followCount > 0 ? ` (follows=${followCount})` : ""),
       );
-      const greeting =
-        followCount > 0
-          ? "Hi! I'm HoopWatch. Ask about upcoming games, or tap a digest button for your followed teams."
-          : "Hi! I'm HoopWatch. Ask about upcoming games, or follow a team to unlock This week / Tonight digests.";
       await sendMessage(
         token,
         message.chat.id,
-        greeting,
+        TELEGRAM_INTRO,
         digestKeyboard(followCount),
       );
     } else {
@@ -202,6 +206,7 @@ export async function handleMessage(
       userId,
       text,
       groqApiKey,
+      { channel: "telegram" },
     );
     const followCount = listFollowedTeams(userId).length;
     await sendMessage(

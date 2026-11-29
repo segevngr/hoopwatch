@@ -57,6 +57,7 @@ Telegram `userId` is the chat id (string). When the assistant returns games, the
 - Ask in chat: “what’s on for my teams this week?” or “tonight’s games for my teams” → `list_followed_games` (`window`: `week` | `tonight`/`today`).
 - Ask for head-to-head / games between followed teams → `list_followed_h2h` (both sides must be followed). Fewer than 2 follows → clear “need 2 teams” message (tool still runs).
 - Empty follows → clear “follow a team first” message.
+- Web: after a successful follow, the reply appends text hints — **Try this week digest / tonight digest** (and **/ head-to-head** when follows ≥ 2). Telegram does not add those hints.
 - Telegram: with follows, replies also include **This week digest** / **Tonight digest**; with **2+ follows**, **Head-to-head**. Button taps run digest/H2H directly (same logic as the tools, no LLM). Digests still search the full season slate.
 
 ## Run
@@ -77,7 +78,7 @@ Open **http://localhost:5173** for the web UI, or chat with the Telegram bot if 
 
 | Method | Path | Body / query |
 |--------|------|----------------|
-| `POST` | `/api/chat` | `{ "userId": "...", "message": "..." }` → `{ "reply": "..." }` (optional `games`) |
+| `POST` | `/api/chat` | `{ "userId": "...", "message": "...", "channel": "web" }` (`channel` optional; `"web"` \| `"telegram"`, default `web`) → `{ "reply": "..." }` (optional `games`) |
 | `GET`  | `/api/history?userId=...` | → `{ "messages": [{ role, content }, ...] }` |
 | `GET`  | `/api/health` | → `{ "ok": true }` |
 
