@@ -2,6 +2,11 @@
 
 NBA schedule assistant for web chat and Telegram. Ask in plain English to follow teams, browse upcoming games, get tonight/this-week digests, and see head-to-head matchups between teams you follow.
 
+## Live demo
+
+- Web: https://hoopwatch-production.up.railway.app/
+- Telegram: [@hoop_watch_bot](https://t.me/hoop_watch_bot)
+
 ## Setup instructions
 
 ### Prerequisites
