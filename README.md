@@ -1,85 +1,79 @@
-# HoopWatch v0
+# HoopWatch
 
-Web + Telegram chat assistant for upcoming NBA games. Ask about the schedule; the model calls tools (`list_games`, `list_followed_games`, `list_followed_h2h`, `follow_team`, `unfollow_team`, `list_followed_teams`).
+NBA schedule assistant for web chat and Telegram. Ask in plain English to follow teams, browse upcoming games, get tonight/this-week digests, and see head-to-head matchups between teams you follow.
 
-**Scope:** web chat · Telegram long-polling demo · schedule from ESPN NBA team schedules (full regular season) · `list_games` = next 10 by tip-off from now · follow/unfollow via chat tools · personalized week/tonight/H2H digest (tool + Telegram inline buttons) · no tip-off scheduler / proactive alerts.
+## Setup instructions
 
-## Schedule data
-
-Games load at runtime from `server/data/games.json` (Game shape: `id`, `homeTeam`, `awayTeam`, `tipOff` ISO, `arena`). Provenance is in `server/data/games.meta.json` (`source`, `sourceUrls`, `fetchedAt`, window).
-
-- **Source (default):** [ESPN NBA team schedules](https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams) — all 30 teams’ regular-season events for the season year (ESPN `season=2027` = **2026-27**), deduped by event id. TBD/placeholder Cup slots are skipped. NBA CDN schedule endpoints returned 403 from this environment.
-- **Window:** full regular season tip-off span from the fetch (currently ~2026-10-20 → 2027-04-12 UTC; ~1230 named games when ESPN has published the full slate). Provenance/`window` live in `games.meta.json`.
-- **Refresh** (aborts on HTTP/parse failure or incomplete season slate; does not invent games):
-
-```bash
-npm run fetch:games
-# or: npm run fetch:games --prefix server
-# defaults: SEASON=2027 SEASON_TYPE=2 MIN_GAMES=1200
-# legacy short window: DAYS=14 START=2026-11-29 npm run fetch:games
-```
-
-## Requirements
-
+### Prerequisites
 - Node.js 20+
-- A Groq API key in `.env` (see `.env.example`)
-- Optional: a Telegram bot token for the chat demo
+- A Groq API key
+- Optional: a Telegram bot token from BotFather
 
-## Setup
-
-```bash
-cd /Users/segev/hoopwatch
-cp .env.example .env   # if needed — keep your existing keys
-# edit .env and set GROQ_API_KEY=...
-# optional: TELEGRAM_BOT_TOKEN=... (from @BotFather)
-
+### 1. Install
 npm run install:all
-```
 
-### Telegram bot (optional)
+### 2. Configure env
+Copy .env.example to .env and set:
+- GROQ_API_KEY
+- PORT=3001 (optional)
+- TELEGRAM_BOT_TOKEN (optional; omit for web-only)
 
-1. Open Telegram and message [@BotFather](https://t.me/BotFather).
-2. Create a bot with `/newbot` and copy the token into `.env` as `TELEGRAM_BOT_TOKEN=...`.
-3. Start the API server (`npm run dev:server`). On boot it clears any webhook (`deleteWebhook`) and starts **long polling** (`getUpdates`).
-4. Open your bot in Telegram (search its `@username` or use the `t.me/...` link BotFather gave you) and send a message.
+### 3. Run locally
+npm run dev:server   # API + Telegram long poll on :3001
+npm run dev:web      # Vite UI on :5173 (proxies /api)
 
-This demo uses **long polling instead of a webhook** so you can run locally without a public HTTPS URL. If `TELEGRAM_BOT_TOKEN` is missing, the server logs a skip message and web chat still works. Proactive game notifications are out of scope.
+Open http://localhost:5173
 
-Telegram `userId` is the chat id (string). When the assistant returns games, the bot appends a compact plain-text list under the caption, grouped by UTC day (no HTML table).
+### 4. Telegram (optional)
+Set TELEGRAM_BOT_TOKEN, start the server, message the bot, send /start.
+Keep only one server process running so long polling does not conflict.
 
-### Next 10 games
+### 5. Schedule data
+Season schedule is in server/data/games.json. Refresh with: npm run fetch:games
 
-- Ask in chat about upcoming games → `list_games` returns at most the **next 10** games with `tipOff >= now`, sorted by tip-off (web table + Telegram list).
-- Telegram: after a `list_games` reply that returned a full page (10 games), the reply includes a **Next 10** inline button. Tap runs `listGames(limit, offset)` directly (no LLM), skipping games already shown; each full page re-attaches Next 10 with the next offset. `/start` and other replies do not show Next 10.
+### 6. Tests
+npm --prefix server run test
 
-### Followed-team digest
+## Architecture
 
-- Ask in chat: “what’s on for my teams this week?” or “tonight’s games for my teams” → `list_followed_games` (`window`: `week` | `tonight`/`today`).
-- Ask for head-to-head / games between followed teams → `list_followed_h2h` (both sides must be followed). Fewer than 2 follows → clear “need 2 teams” message (tool still runs).
-- Empty follows → clear “follow a team first” message.
-- Web: after a successful follow, the reply appends text hints — **Try this week digest / tonight digest** (and **/ head-to-head** when follows ≥ 2). Telegram does not add those hints.
-- Telegram: with follows, replies also include **This week digest** / **Tonight digest**; with **2+ follows**, **Head-to-head**. Button taps run digest/H2H directly (same logic as the tools, no LLM). Digests still search the full season slate.
+web/ (Vite + React) talks to Express via /api/chat and /api/history.
+server/ runs:
+- Groq tool-calling assistant
+- per-user in-memory follows + history
+- games/digest/H2H tools over games.json
+- Telegram long-poll bot with inline buttons
 
-## Run
+Web and Telegram share the same tools. Identity is per channel (web userId vs Telegram chat id).
 
-Two terminals:
+## Design decisions
 
-```bash
-# Terminal 1 — API (port 3001; also starts Telegram polling if token is set)
-npm run dev:server
+- Tool-calling for schedule actions so UI can render structured game tables.
+- Fixed JSON schedule (`games.json`) so the demo does not depend on realtime fetches (harder to demo reliably).
+- In-memory follows and chat history on purpose for this challenge (simple and fast). A real database would be better for persistence across restarts and multi-instance hosting.
+- Telegram long polling for simple local/demo operation without a public webhook URL. Webhooks would be better in production for hosting efficiency and scale.
+- Channel-native UX: Telegram buttons for digests/H2H/Next 10; web chat + tables.
 
-# Terminal 2 — web UI (port 5173, proxies /api → server)
-npm run dev:web
-```
+## Reliability
 
-Open **http://localhost:5173** for the web UI, or chat with the Telegram bot if configured.
+- LLM calls time out after ~20s with a clear user-facing retry message (web maps timeouts to 504 vs generic 502 failures).
+- Safer error logging (sanitize tokens/secrets in logs; distinguish timeout vs other failures).
+- Focused unit tests for tools, channel isolation, error mapping, and Telegram fallbacks.
+- Telegram chat/button failures send a generic fallback reply and log the failure separately if the fallback send also fails.
 
-## API
+## Known limitations
 
-| Method | Path | Body / query |
-|--------|------|----------------|
-| `POST` | `/api/chat` | `{ "userId": "...", "message": "...", "channel": "web" }` (`channel` optional; `"web"` \| `"telegram"`, default `web`) → `{ "reply": "..." }` (optional `games`) |
-| `GET`  | `/api/history?userId=...` | → `{ "messages": [{ role, content }, ...] }` |
-| `GET`  | `/api/health` | → `{ "ok": true }` |
+- Follows and history reset when the server restarts (in-memory).
+- No login/signup auth; web identifies the user via a `userId` in localStorage.
+- Only one long-polling process per bot token.
+- Express does not serve the built web UI; web and API are separate in local/dev.
+- Groq free-tier latency can vary; slow calls time out after ~20s.
+- Schedule quality depends on games.json (including team-name aliases).
+- No authenticated multi-device sync for web.
 
-Conversation history is in-memory per `userId` (lost on server restart). The web app stores `userId` in `localStorage`; Telegram uses `chat.id` as `userId`.
+## What I would improve with more time
+
+- Persist follows and history in a real database.
+- Add auth (login/signup).
+- Switch Telegram to webhooks for production hosting.
+- Stronger cancellation of timed-out upstream LLM requests.
+- More end-to-end coverage of tool + Telegram flows and timezone-aware digests.
